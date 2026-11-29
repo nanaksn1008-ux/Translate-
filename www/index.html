@@ -70,7 +70,7 @@ select{background:var(--in);border:1px solid var(--bd);border-radius:10px;paddin
 <div class="card"><b>Pratinjau &amp; edit</b><div class="tbl" id="tbl"><div class="it" style="color:var(--mu)">Belum ada teks.</div></div></div>
 </div>
 <script>
-const OTH={},enc=new TextEncoder();const $=id=>document.getElementById(id);let files=[],ctl=null;
+const MIR={},OTH={},enc=new TextEncoder();const $=id=>document.getElementById(id);let files=[],ctl=null;
 const msg=t=>$("msg").textContent=t;
 /* ---- tema & background ---- */
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){return false}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
@@ -305,6 +305,11 @@ async function addFiles(list){msg("Membaca file…");
     try{const d=await zipData(e),pr=/\.rpyc$/i.test(e.name)?await rpycTl(d):parseTlRpy(new TextDecoder().decode(d));sk+=pr.skipped;
      if(pr.blocks.length||pr.strs.length){files.push(Object.assign(pr,{name:f.name+"/"+rels[i],rel:rels[i],zsrc:f.name}));nf++;nt+=pr.items.length}else non++}
     catch(x){bad++;er=(x&&x.message)||String(x)}}
+   if(!nf){let mf=0,mt=0,mb=0;const scr=use.filter(e=>!/(^|\/)tl\//i.test(e.name));
+    for(let i=0;i<scr.length;i++){const e=scr[i];if(i%4===0){msg(`Membaca script ${i+1}/${scr.length}…`);await tick()}
+     try{const d=await zipData(e),c=/\.rpyc$/i.test(e.name),pr=c?parseRpyc(f.name+"/"+e.name,await rpycTexts(d)):parse(f.name+"/"+e.name,new TextDecoder().decode(d));
+      if(pr.items.length){files.push(Object.assign(pr,{msrc:f.name,inner:e.name}));mf++;mt+=pr.items.length}}catch(x){mb++}}
+    if(mf){MIR[f.name]=ents.filter(e=>!/(^|\/)(__MACOSX\/|\._)/.test(e.name));msg(`ZIP: ${mf} file script terbaca (${mt} teks).`+(mb?` ${mb} file gagal dibaca.`:""));continue}}
    msg(`ZIP: ${nf} file terjemahan terbaca (${nt} teks).`+(non?` ${non} file tanpa blok terjemahan dilewati.`:"")+(sk?` ${sk} blok berisi kode (bukan dialog) dilewati.`:"")+(bad?` ${bad} file gagal dibaca [${er}].`:"")+(!use.length?` Tidak ada file .rpy/.rpyc di dalam ZIP (${ents.length} file lain).`:""))}
   else if(/\.rpa$/i.test(f.name)){const {out,rpycs,others:ot,skipped}=await readRpa(await f.arrayBuffer());
    OTH[f.name]=ot;
@@ -379,10 +384,13 @@ $("go").onclick=async()=>{const todo=[];files.forEach(f=>f.items.forEach(x=>{if(
   ctl=null;$("stop").disabled=true;render()};
 $("stop").onclick=()=>ctl&&ctl.abort();
 /* ---- ZIP ---- */
+/* script biasa dari ZIP: baris diganti di file yang sama, baris asli jadi komentar */
+function merged(f){const by=new Map(f.items.map(x=>[x.i,x]));const o=[`# Digabung oleh Ren'Py Translator: baris asli = komentar (#), terjemahan di bawahnya`];
+ f.lines.forEach((ln,i)=>{const x=by.get(i);if(x&&x.tr){o.push(ln.match(/^\s*/)[0]+"# "+ln.trim(),x.pre+x.tr+x.post)}else o.push(ln)});return o.join("\n")}
 const CT=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^c>>>1:c>>>1;t[n]=c>>>0}return t})();
 const crc=u=>{let c=~0;for(const b of u)c=CT[(c^b)&255]^c>>>8;return ~c>>>0};
 function zip(ents){const te=new TextEncoder(),parts=[],cd=[];let off=0;
- for(const e of ents){const nm=te.encode(e.name),d=te.encode(e.data),c=crc(d);
+ for(const e of ents){const nm=te.encode(e.name),d=typeof e.data==="string"?te.encode(e.data):e.data,c=crc(d);
   const lh=new DataView(new ArrayBuffer(30));lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(6,0x800,true);lh.setUint32(14,c,true);lh.setUint32(18,d.length,true);lh.setUint32(22,d.length,true);lh.setUint16(26,nm.length,true);
   parts.push(lh,nm,d);
   const ch=new DataView(new ArrayBuffer(46));ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint16(8,0x800,true);ch.setUint32(16,c,true);ch.setUint32(20,d.length,true);ch.setUint32(24,d.length,true);ch.setUint16(28,nm.length,true);ch.setUint32(42,off,true);
@@ -419,16 +427,26 @@ function tlOut(f,lang,seen){const o=[`# Dibuat oleh Ren'Py Translator dari ${f.n
 const ZZ=l=>`# Mengaktifkan bahasa terjemahan sebagai bawaan dan memaksanya saat game dibuka\ninit 1999 python:\n    config.default_language = "${l}"\n    def _zz_force_lang():\n        if getattr(_zz_force_lang, "done", False):\n            return\n        _zz_force_lang.done = True\n        try:\n            if renpy.game.preferences.language != "${l}":\n                renpy.change_language("${l}")\n        except Exception:\n            pass\n    config.interact_callbacks.append(_zz_force_lang)\n`;
 async function saveFile(P,name,folder,blob){await P.saveOpen({filename:name,folder});const u=new Uint8Array(await blob.arrayBuffer());for(let i=0;i<u.length;i+=786432)await P.saveWrite({data:b64u(u.subarray(i,i+786432))});await P.saveClose()}
 const isNative=()=>{const C=window.Capacitor;return !!(C&&C.isNativePlatform&&C.isNativePlatform())};
-$("dl").onclick=async()=>{const outs=[],bySrc=new Map(),byZip=new Map(),langN=LN[$("lang").value]||"indonesian",seen=new Set();let tlSolo=0,zN=0;
+$("dl").onclick=async()=>{const outs=[],bySrc=new Map(),byZip=new Map(),byMir=new Map(),langN=LN[$("lang").value]||"indonesian",seen=new Set();let tlSolo=0,zN=0,mN=0;
  try{msg("Membuat file…");
   const used=new Set(),tlName=n=>{const b=n.replace(/\.rpyc?$/i,"").replace(/[\\/]/g,"_");let r=b+"_tl.rpy",k=2;while(used.has(r.toLowerCase()))r=b+"_"+(k++)+"_tl.rpy";used.add(r.toLowerCase());return r};
   files.forEach(f=>{if(f.zsrc){if(!byZip.has(f.zsrc))byZip.set(f.zsrc,[]);byZip.get(f.zsrc).push(f)}
+   else if(f.msrc){if(!byMir.has(f.msrc))byMir.set(f.msrc,[]);byMir.get(f.msrc).push(f)}
    else if(f.src){if(!bySrc.has(f.src))bySrc.set(f.src,[]);bySrc.get(f.src).push(f)}
    else{const c=mergedTl(f,langN,seen);if(c){tlSolo++;outs.push({name:tlName(f.name),sub:"tl/"+langN,strict:true,blob:new Blob([c])})}}});
   for(const [src,list] of bySrc){const ents=[];
    list.forEach(f=>{const c=mergedTl(f,langN,seen);if(c)ents.push({name:"tl/"+langN+"/"+tlName(f.inner),data:c})});
    if(!ents.length)continue;ents.push({name:"zz_bahasa_"+langN+".rpy",data:ZZ(langN)});
    outs.push({name:src.replace(/\.rpa$/i,"")+"_terjemahan.zip",blob:zip(ents)})}
+  for(const [zn,list] of byMir){const done=list.filter(f=>f.items.some(x=>x.tr));if(!done.length)continue;
+   const rep=new Map(done.filter(f=>!f.rpyc).map(f=>[f.inner,merged(f)])),ents=[],extra=[];
+   /* .rpyc tidak bisa ditulis ulang: terjemahannya jadi file tl/ tambahan */
+   const g=MIR[zn].map(e=>e.name.match(/^(.*?(?:^|\/)game\/)/i)).find(x=>x),root=g?g[1]:"";
+   done.filter(f=>f.rpyc).forEach(f=>{const c=mergedTl(f,langN,seen);if(c)extra.push({name:root+"tl/"+langN+"/"+tlName(f.inner),data:c})});
+   for(const e of MIR[zn]){if(rep.has(e.name))ents.push({name:e.name,data:rep.get(e.name)});
+    else if(!(/\.rpyc$/i.test(e.name)&&rep.has(e.name.slice(0,-1))))ents.push({name:e.name,data:await zipData(e)})}
+   if(extra.length)ents.push(...extra,{name:root+"zz_bahasa_"+langN+".rpy",data:ZZ(langN)});
+   mN++;outs.push({name:zn.replace(/\.zip$/i,"")+"_"+langN+".zip",blob:zip(ents)})}
   for(const [zn,list] of byZip){const ents=[];
    list.forEach(f=>{const c=tlOut(f,langN,seen);if(c)ents.push({name:"tl/"+langN+"/"+f.rel.replace(/\.rpyc?$/i,"")+".rpy",data:c})});
    if(!ents.length)continue;zN+=ents.length;
@@ -440,7 +458,7 @@ $("dl").onclick=async()=>{const outs=[],bySrc=new Map(),byZip=new Map(),langN=LN
   if(C&&C.isNativePlatform&&C.isNativePlatform()){const P=getP();if(!P)throw new Error("plugin penyimpan tidak ditemukan di APK ini");let k=0;for(const o of outs){k++;msg(`Menyimpan ${k}/${outs.length}: ${o.name}…`);try{await saveFile(P,o.name,folder+(o.sub?"/"+o.sub:""),o.blob)}catch(e){if(!o.sub||o.strict)throw e;await saveFile(P,o.name,folder,o.blob)}}}
   else for(const o of outs){const a=document.createElement("a");a.href=URL.createObjectURL(o.blob);a.download=o.name;a.click()}
   const lst=outs.length>6?outs.length+" file":outs.map(o=>(o.sub?o.sub+"/":"")+o.name).join(", ");
-  files=[];NAMES.clear();render();$("pb").style.width="0";msg("✅ Tersimpan di Download/"+folder+" : "+lst+". Siap mulai dari awal."+(bySrc.size?" Ekstrak ZIP ke folder game/.":"")+(tlSolo?" Salin folder tl/ dan zz_bahasa_"+langN+".rpy ke dalam folder game/.":"")+(zN?(isNative()?" Salin folder tl/ dan zz_bahasa_"+langN+".rpy ke dalam folder game/.":" Ekstrak ZIP ke folder game/."):"")+" Hapus dulu terjemahan lama di tl/"+langN+"/ agar tidak dobel. Jangan timpa atau hapus script asli.")}
+  files=[];NAMES.clear();for(const k in MIR)delete MIR[k];render();$("pb").style.width="0";msg("✅ Tersimpan di Download/"+folder+" : "+lst+". Siap mulai dari awal."+(bySrc.size?" Ekstrak ZIP ke folder game/.":"")+(tlSolo?" Salin folder tl/ dan zz_bahasa_"+langN+".rpy ke dalam folder game/.":"")+(zN?(isNative()?" Salin folder tl/ dan zz_bahasa_"+langN+".rpy ke dalam folder game/.":" Ekstrak ZIP ke folder game/."):"")+(mN?" ZIP script: susunan folder sama dengan aslinya. Ekstrak ke lokasi asal script itu dan timpa (JANGAN ke dalam tl/); .rpyc lama dari file yang diterjemahkan tidak disertakan (akan dibuat ulang oleh game).":"")+" Hapus dulu terjemahan lama di tl/"+langN+"/ agar tidak dobel. Jangan timpa atau hapus script asli.")}
  catch(e){msg("Gagal menyimpan: "+(e.message||e)+" (pasang APK terbaru jika pesan menyebut 'not implemented')")}};
 /* ---- input ---- */
 const dr=$("drop");dr.onclick=()=>$("fin").click();$("fin").onchange=e=>{addFiles([...e.target.files]);e.target.value=""};
